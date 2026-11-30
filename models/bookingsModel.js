@@ -4,7 +4,7 @@ const db=require('../config/db');
 
     const query = 'INSERT INTO bookings (user_id, class_id) VALUES (?, ?)';
         const [result] = await db.execute(query, [userId, classId]);
-        return result.insertId;
+        return result ;
 
  }
 
@@ -25,6 +25,6 @@ const db=require('../config/db');
 
     const query = 'DELETE FROM bookings WHERE id = ? AND user_id = ?';
         const [result] = await db.execute(query, [bookingId, userId]);
-        return result.affectedRows;
+        return result;
         
  }

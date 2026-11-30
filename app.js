@@ -2,7 +2,9 @@ const express = require('express');
 const cookieParser = require('cookie-parser');
 const userRoutes = require('./routes/userRoutes');
 const trainerRoutes=require('./routes/trainerRoutes');
-
+const bookingRoutes=require('./routes/bookingRoute');
+const classRoutes=require('./routes/classRoute');
+const paymentRoutes=require('./routes/paymentRoute');
 const app = express();
 
 app.use(express.json());
@@ -15,6 +17,9 @@ app.set('views', './views');
 
 app.use('/api/users', userRoutes);
 app.use('/api/trainer',trainerRoutes);
+app.use('/api/bookings',bookingRoutes);
+app.use('/api/classes',classRoutes);
+app.use('/api/payments',paymentRoutes);
 
 
 app.use((req, res) => {
