@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard · IronCore Gym</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header id="navbar"></header>
+
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow" id="todayText"></span>
+        <h1 id="greeting">Welcome</h1>
+        <p id="greetingSub">Here's what's coming up.</p>
+      </div>
+      <a href="classes.html" class="btn btn-primary">Book a class</a>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="grid-sidebar section">
+      <div>
+        <div class="card">
+          <div class="section-title">
+            <h2 id="listTitle">Upcoming sessions</h2>
+            <a href="bookings.html" class="btn btn-ghost btn-sm">View all</a>
+          </div>
+          <div class="list" id="upcomingList"><p class="muted">Loading...</p></div>
+        </div>
+
+        <div class="card section">
+          <div class="section-title">
+            <h2>Class schedule</h2>
+            <a href="classes.html" class="btn btn-ghost btn-sm">All classes</a>
+          </div>
+          <div class="list" id="scheduleList"><p class="muted">Loading...</p></div>
+        </div>
+      </div>
+
+      <aside>
+        <div class="card">
+          <div class="profile-head">
+            <div class="avatar lg" id="profileAvatar">?</div>
+            <div>
+              <h3 id="profileName"></h3>
+              <div class="muted" id="profileUsername"></div>
+            </div>
+          </div>
+          <div class="info-list" id="profileInfo"></div>
+        </div>
+
+        <div class="card section">
+          <h3 style="margin-bottom:1rem">Quick links</h3>
+          <div class="quick-links">
+            <a class="quick-link" href="classes.html">🏋️ Classes<span>Book a spot</span></a>
+            <a class="quick-link" href="trainers.html">🧑‍🏫 Trainers<span>Meet the team</span></a>
+            <a class="quick-link" href="bookings.html">📅 Bookings<span>Your sessions</span></a>
+            <a class="quick-link" href="payments.html">💳 Payments<span>History</span></a>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/layout.js"></script>
+  <script>
+    async function loadDashboard() {
+      const user = await initPage('dashboard', true);
+      if (!user) return;
+
+      renderHeader(user);
+      renderProfile(user);
+
+      let classes = [];
+      let trainers = [];
+      let bookings = [];
+
+      try {
+        classes = await apiGetClasses();
+      } catch (err) {
+        classes = [];
+      }
+      try {
+        trainers = await apiGetTrainers();
+      } catch (err) {
+        trainers = [];
+      }
+      try {
+        bookings = await apiGetBookings(user.id);
+      } catch (err) {
+        bookings = [];
+      }
+
+      // admins see every booking, members only their own
+      let myBookings = bookings;
+      if (!isAdmin(user)) {
+        myBookings = bookings.filter(function (b) {
+          return String(b.member_id) === String(user.id);
+        });
+      }
+
+      const today = todayKey();
+      const upcoming = myBookings
+        .filter(function (b) { return toDateKey(b.booking_date) >= today; })
+        .sort(function (a, b) { return toDateKey(a.booking_date).localeCompare(toDateKey(b.booking_date)); });
+      const past = myBookings.filter(function (b) { return toDateKey(b.booking_date) < today; });
+      const todayCount = myBookings.filter(function (b) { return toDateKey(b.booking_date) === today; }).length;
+
+      renderStats(user, upcoming.length, past.length, todayCount, classes.length, trainers.length);
+      renderUpcoming(user, upcoming.slice(0, 5), classes, trainers);
+      renderSchedule(classes.slice(0, 5), trainers);
+    }
+
+    function renderHeader(user) {
+      const hour = new Date().getHours();
+      let hello = 'Good evening';
+      if (hour < 12) hello = 'Good morning';
+      else if (hour < 18) hello = 'Good afternoon';
+
+      document.getElementById('todayText').textContent = new Date().toLocaleDateString('en-GB', {
+        weekday: 'long', day: 'numeric', month: 'long'
+      });
+      document.getElementById('greeting').textContent = hello + ', ' + (user.first_name || user.username);
+
+      if (isAdmin(user)) {
+        document.getElementById('greetingSub').textContent = 'Overview of the gym activity.';
+        document.getElementById('listTitle').textContent = 'Upcoming bookings';
+      }
+    }
+
+    function renderProfile(user) {
+      document.getElementById('profileAvatar').textContent = getInitials(user.first_name, user.last_name);
+      document.getElementById('profileName').textContent = fullName(user);
+      document.getElementById('profileUsername').textContent = '@' + user.username;
+
+      document.getElementById('profileInfo').innerHTML =
+        '<div><span>Email</span><span>' + escapeHtml(user.email) + '</span></div>' +
+        '<div><span>Role</span><span><span class="badge badge-accent">' + escapeHtml(user.role || 'member') + '</span></span></div>' +
+        '<div><span>Member ID</span><span>#' + escapeHtml(user.id) + '</span></div>' +
+        '<div><span>Joined</span><span>' + escapeHtml(formatDate(user.created_at)) + '</span></div>';
+    }
+
+    function renderStats(user, upcomingCount, pastCount, todayCount, classCount, trainerCount) {
+      let items;
+      if (isAdmin(user)) {
+        items = [
+          ['Bookings today', todayCount],
+          ['Upcoming bookings', upcomingCount],
+          ['Classes', classCount],
+          ['Trainers', trainerCount]
+        ];
+      } else {
+        items = [
+          ['Upcoming sessions', upcomingCount],
+          ['Sessions done', pastCount],
+          ['Classes available', classCount],
+          ['Trainers', trainerCount]
+        ];
+      }
+
+      let html = '';
+      for (const item of items) {
+        html +=
+          '<div class="stat">' +
+            '<div class="stat-label">' + item[0] + '</div>' +
+            '<div class="stat-value">' + item[1] + '</div>' +
+          '</div>';
+      }
+      document.getElementById('stats').innerHTML = html;
+    }
+
+    function renderUpcoming(user, list, classes, trainers) {
+      const box = document.getElementById('upcomingList');
+      if (list.length === 0) {
+        box.innerHTML = emptyState('📅', 'Nothing booked yet', 'Pick a class and reserve your spot.');
+        return;
+      }
+
+      let html = '';
+      for (const b of list) {
+        const cls = classes.find(function (c) { return String(c.class_id) === String(b.class_id); });
+        const parts = dateParts(b.booking_date);
+        const name = cls ? cls.class_name : 'Class #' + b.class_id;
+        let sub = cls ? getClassTimeText(cls) + ' · ' + trainerNameById(trainers, cls.trainer_id) : '';
+        if (isAdmin(user)) {
+          sub += ' · Member #' + b.member_id;
+        }
+
+        html +=
+          '<div class="list-item">' +
+            '<div class="date-tile"><div class="day">' + parts.day + '</div><div class="month">' + escapeHtml(parts.month) + '</div></div>' +
+            '<div class="grow">' +
+              '<div class="title">' + escapeHtml(name) + '</div>' +
+              '<div class="sub">' + escapeHtml(sub) + '</div>' +
+            '</div>' +
+            (toDateKey(b.booking_date) === todayKey() ? '<span class="badge badge-accent">Today</span>' : '') +
+          '</div>';
+      }
+      box.innerHTML = html;
+    }
+
+    function renderSchedule(classes, trainers) {
+      const box = document.getElementById('scheduleList');
+      if (classes.length === 0) {
+        box.innerHTML = emptyState('🗓️', 'No classes yet', '');
+        return;
+      }
+
+      let html = '';
+      for (const c of classes) {
+        html +=
+          '<div class="list-item">' +
+            '<div class="grow">' +
+              '<div class="title">' + escapeHtml(c.class_name) + '</div>' +
+              '<div class="sub">Coach ' + escapeHtml(trainerNameById(trainers, c.trainer_id)) + '</div>' +
+            '</div>' +
+            '<span class="time-block" style="font-size:1.2rem">' + escapeHtml(getClassTimeText(c)) + '</span>' +
+          '</div>';
+      }
+      box.innerHTML = html;
+    }
+
+    loadDashboard();
+  </script>
+</body>
+</html>

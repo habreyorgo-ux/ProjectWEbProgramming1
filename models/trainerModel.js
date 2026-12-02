@@ -46,7 +46,31 @@ async function getTrainerById(trainerId) {
     const [rows] = await db.execute(query, [trainerId]);
     return rows[0];
 }
-module.exports=[updateTrainer,
+async function addTrainer(userId, specialization, bio, experienceYears) {
+    const query = `
+      INSERT INTO trainers (user_id, specialization, bio, experience_years)
+      VALUES (?, ?, ?, ?)
+    `;
+    const [result] = await db.execute(query, [
+      userId,
+      specialization || null,
+      bio || null,
+      experienceYears || null
+    ]);
+    return result.insertId;
+  }
+  async function removeTrainer(trainerId) {
+    const query = `
+      DELETE FROM trainers
+      WHERE trainer_id = ?
+    `;
+    const [result] = await db.execute(query, [trainerId]);
+    return result.affectedRows;
+  }
+module.exports={
+    updateTrainer,
     getAllTrainers,
     getTrainerById,
-]
+    addTrainer,
+    removeTrainer
+}

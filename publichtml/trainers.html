@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trainers · IronCore Gym</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header id="navbar"></header>
+
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow">Our team</span>
+        <h1>Trainers</h1>
+        <p>Certified coaches ready to push you further.</p>
+      </div>
+      <div style="display:flex;gap:0.75rem;flex-wrap:wrap">
+        <div class="search-box">
+          <input type="search" id="search" placeholder="Search name or specialty..." />
+        </div>
+        <button class="btn btn-primary hidden" id="addTrainerBtn">+ Add trainer</button>
+      </div>
+    </div>
+
+    <div class="grid" id="trainersGrid"></div>
+  </main>
+
+  <!-- Trainer details -->
+  <dialog id="detailDialog">
+    <div class="modal-head">
+      <h3>Trainer profile</h3>
+      <button type="button" class="close-btn" data-close>&times;</button>
+    </div>
+    <div class="modal-body" id="detailBody"></div>
+    <div class="modal-foot hidden" id="detailAdminActions">
+      <button type="button" class="btn btn-danger" id="removeBtn">Remove</button>
+      <button type="button" class="btn btn-ghost" id="editBtn">Edit</button>
+    </div>
+  </dialog>
+
+  <!-- Add / edit trainer (admin) -->
+  <dialog id="formDialog">
+    <form id="trainerForm">
+      <div class="modal-head">
+        <h3 id="formTitle">Add trainer</h3>
+        <button type="button" class="close-btn" data-close>&times;</button>
+      </div>
+      <div class="modal-body form">
+        <div class="field" id="userIdField">
+          <label for="userId">User ID</label>
+          <input type="number" id="userId" min="1" placeholder="ID of an existing user account" />
+          <span class="hint" id="userHint">The person must register first; enter their user ID.</span>
+        </div>
+        <div class="field">
+          <label for="specialization">Specialization</label>
+          <input type="text" id="specialization" placeholder="e.g. Strength & Conditioning" />
+        </div>
+        <div class="field">
+          <label for="experience">Years of experience</label>
+          <input type="number" id="experience" min="0" max="60" />
+        </div>
+        <div class="field">
+          <label for="bio">Bio</label>
+          <textarea id="bio" placeholder="A few words about this trainer..."></textarea>
+        </div>
+        <p id="formMessage" class="message"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary" id="formSubmit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="js/api.js"></script>
+  <script src="js/layout.js"></script>
+  <script>
+    let user = null;
+    let trainers = [];
+    let classes = [];
+    let selectedTrainer = null;
+    let editMode = false;
+
+    const grid = document.getElementById('trainersGrid');
+    const detailDialog = document.getElementById('detailDialog');
+    const formDialog = document.getElementById('formDialog');
+    setupDialog(detailDialog);
+    setupDialog(formDialog);
+
+    async function loadPage() {
+      user = await initPage('trainers', false);
+      grid.innerHTML = skeletons(6);
+
+      if (isAdmin(user)) {
+        document.getElementById('addTrainerBtn').classList.remove('hidden');
+      }
+
+      try {
+        classes = await apiGetClasses();
+      } catch (err) {
+        classes = [];
+      }
+
+      await loadTrainers();
+    }
+
+    async function loadTrainers() {
+      try {
+        trainers = await apiGetTrainers();
+        renderTrainers();
+      } catch (err) {
+        grid.innerHTML = emptyState('⚠️', 'Could not load trainers', err.message);
+      }
+    }
+
+    function renderTrainers() {
+      const search = document.getElementById('search').value.trim().toLowerCase();
+
+      const filtered = trainers.filter(function (t) {
+        return fullName(t).toLowerCase().includes(search) ||
+          String(t.specialization || '').toLowerCase().includes(search);
+      });
+
+      if (filtered.length === 0) {
+        grid.innerHTML = emptyState('🧑‍🏫', search ? 'No trainer matches "' + search + '"' : 'No trainers yet', '');
+        return;
+      }
+
+      let html = '';
+      for (const t of filtered) {
+        const years = t.experience_years ? t.experience_years + ' yrs experience' : 'New coach';
+        html +=
+          '<div class="card trainer-card" onclick="openDetails(' + Number(t.trainer_id) + ')">' +
+            '<div class="trainer-head">' +
+              '<div class="avatar lg">' + escapeHtml(getInitials(t.first_name, t.last_name)) + '</div>' +
+              '<div>' +
+                '<h3>' + escapeHtml(fullName(t)) + '</h3>' +
+                '<div class="muted" style="font-size:0.85rem">' + escapeHtml(years) + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div><span class="badge badge-accent">' + escapeHtml(t.specialization || 'Trainer') + '</span></div>' +
+            '<p class="trainer-bio">' + escapeHtml(t.bio || 'No bio yet.') + '</p>' +
+            '<div class="class-meta"><span>Teaches <strong>' + classesOf(t.trainer_id).length + '</strong> class(es)</span></div>' +
+          '</div>';
+      }
+      grid.innerHTML = html;
+    }
+
+    function classesOf(trainerId) {
+      return classes.filter(function (c) {
+        return String(c.trainer_id) === String(trainerId);
+      });
+    }
+
+    async function openDetails(trainerId) {
+      const body = document.getElementById('detailBody');
+      body.innerHTML = '<p class="muted">Loading...</p>';
+      document.getElementById('detailAdminActions').classList.toggle('hidden', !isAdmin(user));
+      detailDialog.showModal();
+
+      try {
+        selectedTrainer = await apiGetTrainer(trainerId);
+      } catch (err) {
+        body.innerHTML = '<div class="alert alert-error">' + escapeHtml(err.message) + '</div>';
+        return;
+      }
+
+      const t = selectedTrainer;
+      let classesHtml = '';
+      for (const c of classesOf(t.trainer_id)) {
+        classesHtml +=
+          '<div class="list-item">' +
+            '<div class="grow"><div class="title">' + escapeHtml(c.class_name) + '</div></div>' +
+            '<span class="muted">' + escapeHtml(getClassTimeText(c)) + '</span>' +
+          '</div>';
+      }
+      if (!classesHtml) {
+        classesHtml = '<p class="muted" style="margin:0">No classes assigned yet.</p>';
+      }
+
+      body.innerHTML =
+        '<div class="profile-head">' +
+          '<div class="avatar lg">' + escapeHtml(getInitials(t.first_name, t.last_name)) + '</div>' +
+          '<div>' +
+            '<h2>' + escapeHtml(fullName(t)) + '</h2>' +
+            '<span class="badge badge-accent">' + escapeHtml(t.specialization || 'Trainer') + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<p class="muted">' + escapeHtml(t.bio || 'No bio yet.') + '</p>' +
+        '<div class="info-list" style="margin-bottom:1.25rem">' +
+          '<div><span>Experience</span><span>' + escapeHtml(t.experience_years || 0) + ' years</span></div>' +
+          '<div><span>Email</span><span>' + escapeHtml(t.email) + '</span></div>' +
+          '<div><span>Username</span><span>@' + escapeHtml(t.username) + '</span></div>' +
+        '</div>' +
+        '<h3 style="margin-bottom:0.5rem">Classes</h3>' +
+        '<div class="list">' + classesHtml + '</div>';
+    }
+
+    // ---------- Admin: add / edit / remove ----------
+
+    function openForm(trainer) {
+      editMode = !!trainer;
+      document.getElementById('trainerForm').reset();
+      setMessage(document.getElementById('formMessage'), '', 'info');
+      document.getElementById('userHint').textContent = 'The person must register first; enter their user ID.';
+      document.getElementById('userHint').className = 'hint';
+
+      document.getElementById('formTitle').textContent = editMode ? 'Edit ' + fullName(trainer) : 'Add trainer';
+      document.getElementById('userIdField').classList.toggle('hidden', editMode);
+
+      if (editMode) {
+        document.getElementById('specialization').value = trainer.specialization || '';
+        document.getElementById('experience').value = trainer.experience_years || '';
+        document.getElementById('bio').value = trainer.bio || '';
+      }
+      formDialog.showModal();
+    }
+
+    document.getElementById('addTrainerBtn').addEventListener('click', function () {
+      openForm(null);
+    });
+
+    document.getElementById('editBtn').addEventListener('click', function () {
+      detailDialog.close();
+      openForm(selectedTrainer);
+    });
+
+    // show the user's name when an ID is typed
+    document.getElementById('userId').addEventListener('change', async function () {
+      const hint = document.getElementById('userHint');
+      const id = this.value;
+      if (!id) return;
+      try {
+        const found = await apiGetUser(id);
+        hint.textContent = '✓ ' + fullName(found) + ' (@' + found.username + ', ' + found.role + ')';
+        hint.className = 'hint ok';
+      } catch (err) {
+        hint.textContent = '✗ ' + err.message;
+        hint.className = 'hint bad';
+      }
+    });
+
+    document.getElementById('trainerForm').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      const msg = document.getElementById('formMessage');
+      const submit = document.getElementById('formSubmit');
+
+      const userId = document.getElementById('userId').value;
+      const specialization = document.getElementById('specialization').value.trim();
+      const experience = document.getElementById('experience').value;
+      const bio = document.getElementById('bio').value.trim();
+
+      if (!editMode && (!userId || !specialization)) {
+        setMessage(msg, 'User ID and specialization are required.', 'error');
+        return;
+      }
+
+      submit.disabled = true;
+      setMessage(msg, 'Saving...', 'info');
+
+      try {
+        if (editMode) {
+          await apiUpdateTrainer(selectedTrainer.trainer_id, specialization, bio, experience ? Number(experience) : null);
+          showToast('Trainer updated', 'success');
+        } else {
+          await apiAddTrainer(Number(userId), specialization, bio, experience ? Number(experience) : null);
+          showToast('Trainer added', 'success');
+        }
+        formDialog.close();
+        await loadTrainers();
+      } catch (err) {
+        setMessage(msg, err.message, 'error');
+      }
+      submit.disabled = false;
+    });
+
+    document.getElementById('removeBtn').addEventListener('click', async function () {
+      if (!selectedTrainer) return;
+      const ok = await confirmDialog(
+        'Remove trainer?',
+        fullName(selectedTrainer) + ' will no longer be listed as a trainer. Their user account stays.',
+        'Remove'
+      );
+      if (!ok) return;
+
+      try {
+        await apiRemoveTrainer(selectedTrainer.trainer_id);
+        detailDialog.close();
+        showToast('Trainer removed', 'success');
+        await loadTrainers();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    document.getElementById('search').addEventListener('input', renderTrainers);
+
+    loadPage();
+  </script>
+</body>
+</html>

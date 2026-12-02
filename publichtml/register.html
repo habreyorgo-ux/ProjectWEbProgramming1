@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Join · IronCore Gym</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="auth-page">
+  <aside class="auth-side">
+    <a href="index.html" class="brand"><span class="brand-mark">⚡</span>IRON<span>CORE</span></a>
+    <div>
+      <span class="eyebrow">Become a member</span>
+      <h2>Your first rep<br />starts <span class="accent">here.</span></h2>
+      <p class="muted" style="max-width:380px;margin-top:1rem">
+        Create your account to book group classes with our certified trainers.
+      </p>
+    </div>
+    <p class="muted" style="font-size:0.85rem;margin:0">© IronCore Gym</p>
+    <div class="big-word">JOIN</div>
+  </aside>
+
+  <main class="auth-main">
+    <div class="auth-card">
+      <h1>Create account</h1>
+      <p class="subtitle">It only takes a minute</p>
+
+      <form id="registerForm" class="form" novalidate>
+        <div class="form-row">
+          <div class="field">
+            <label for="firstname">First name</label>
+            <input type="text" id="firstname" autocomplete="given-name" required />
+          </div>
+          <div class="field">
+            <label for="lastname">Last name</label>
+            <input type="text" id="lastname" autocomplete="family-name" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="username">Username</label>
+          <input type="text" id="username" autocomplete="username" required />
+          <span class="hint" id="usernameHint"></span>
+        </div>
+
+        <div class="field">
+          <label for="email">Email</label>
+          <input type="email" id="email" autocomplete="email" required />
+        </div>
+
+        <div class="field">
+          <label for="password">Password</label>
+          <div class="password-wrap">
+            <input type="password" id="password" autocomplete="new-password" required />
+            <button type="button" class="show-btn" id="showPassword">SHOW</button>
+          </div>
+          <div class="strength"><span id="strengthBar"></span></div>
+          <span class="hint" id="passwordHint">At least 6 characters</span>
+        </div>
+
+        <div class="field">
+          <label for="confirm">Confirm password</label>
+          <input type="password" id="confirm" autocomplete="new-password" required />
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" id="registerBtn">Create account</button>
+        <p id="message" class="message"></p>
+      </form>
+
+      <p class="auth-switch">Already a member? <a href="login.html">Log in</a></p>
+    </div>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/layout.js"></script>
+  <script>
+    const form = document.getElementById('registerForm');
+    const messageEl = document.getElementById('message');
+    const registerBtn = document.getElementById('registerBtn');
+    const usernameInput = document.getElementById('username');
+    const usernameHint = document.getElementById('usernameHint');
+
+    let usernameTimer = null;
+
+    // live username check while typing (waits until the user stops typing)
+    usernameInput.addEventListener('input', function () {
+      clearTimeout(usernameTimer);
+      const username = usernameInput.value.trim();
+
+      if (username.length < 3) {
+        usernameHint.textContent = username ? 'At least 3 characters' : '';
+        usernameHint.className = 'hint';
+        return;
+      }
+
+      usernameHint.textContent = 'Checking...';
+      usernameHint.className = 'hint';
+
+      usernameTimer = setTimeout(async function () {
+        try {
+          const available = await apiIsUsernameAvailable(username);
+          if (available) {
+            usernameHint.textContent = '✓ Username is available';
+            usernameHint.className = 'hint ok';
+          } else {
+            usernameHint.textContent = '✗ Username already exists';
+            usernameHint.className = 'hint bad';
+          }
+        } catch (err) {
+          usernameHint.textContent = '';
+        }
+      }, 400);
+    });
+
+    // password strength bar
+    document.getElementById('password').addEventListener('input', function () {
+      const value = this.value;
+      let score = 0;
+      if (value.length >= 6) score++;
+      if (value.length >= 10) score++;
+      if (/[A-Z]/.test(value) && /[a-z]/.test(value)) score++;
+      if (/\d/.test(value)) score++;
+      if (/[^A-Za-z0-9]/.test(value)) score++;
+
+      const colors = ['#ff5d5d', '#ff5d5d', '#ffb547', '#ffb547', '#3ddc97', '#3ddc97'];
+      const bar = document.getElementById('strengthBar');
+      bar.style.width = (score / 5) * 100 + '%';
+      bar.style.background = colors[score];
+    });
+
+    document.getElementById('showPassword').addEventListener('click', function () {
+      const input = document.getElementById('password');
+      if (input.type === 'password') {
+        input.type = 'text';
+        this.textContent = 'HIDE';
+      } else {
+        input.type = 'password';
+        this.textContent = 'SHOW';
+      }
+    });
+
+    function validate(firstname, lastname, username, email, password, confirm) {
+      if (!firstname || !lastname || !username || !email || !password) {
+        return 'All fields are required.';
+      }
+      if (username.length < 3) {
+        return 'Username must be at least 3 characters.';
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return 'Please enter a valid email.';
+      }
+      if (password.length < 6) {
+        return 'Password must be at least 6 characters.';
+      }
+      if (password !== confirm) {
+        return 'Passwords do not match.';
+      }
+      return null;
+    }
+
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+
+      const firstname = document.getElementById('firstname').value.trim();
+      const lastname = document.getElementById('lastname').value.trim();
+      const username = usernameInput.value.trim();
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      const confirm = document.getElementById('confirm').value;
+
+      const error = validate(firstname, lastname, username, email, password, confirm);
+      if (error) {
+        setMessage(messageEl, error, 'error');
+        return;
+      }
+
+      registerBtn.disabled = true;
+      setMessage(messageEl, 'Creating your account...', 'info');
+
+      try {
+        // check the username first so we never send a duplicate to the server
+        const available = await apiIsUsernameAvailable(username);
+        if (!available) {
+          setMessage(messageEl, 'Username already exists. Pick another one.', 'error');
+          registerBtn.disabled = false;
+          return;
+        }
+
+        await apiRegister(username, email, firstname, lastname, password);
+        setMessage(messageEl, 'Account created! Redirecting to log in...', 'success');
+
+        setTimeout(function () {
+          window.location.href = 'login.html?registered=1&username=' + encodeURIComponent(username);
+        }, 900);
+      } catch (err) {
+        setMessage(messageEl, err.message, 'error');
+        registerBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

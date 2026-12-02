@@ -1,10 +1,13 @@
 require('dotenv').config();
+const express = require('express');
  
 const { once } = require('events');
  
 
  
 const app = require('./app');
+const path = require('path');
+app.use(express.static(path.join(__dirname, 'public')));
  
 const PORT = 3005;
 

@@ -18,10 +18,16 @@ async function findByIdClass(id) {
 async function createClass(className, trainerId,day, StartTime,EndTime, capacity) {
 
         const query = `
-            INSERT INTO classes (class_name, trainer_id,schedule_day, start_time,end_time, capacity) 
-            VALUES (?, ?, ?, ?,?,?)
+            INSERT INTO classes (class_name, trainer_id,start_time,end_time, max_capacity) 
+            VALUES (?, ?,  ?,?,?)
         `;
-        const [result] = await db.execute(query, [className, trainerId,day, StartTime,EndTime, capacity]);
+        const [result] = await db.execute(query, [
+  className ?? null,
+  trainerId ?? null,
+  StartTime ?? null,
+  EndTime ?? null,
+  capacity ?? null ,
+]);
         return result.insertId;
     }
 
@@ -33,4 +39,4 @@ async function createClass(className, trainerId,day, StartTime,EndTime, capacity
 
 
     }
-    module.exports=[getAllClasses,createClass,SearchByClassName];
+    module.exports={getAllClasses,createClass,SearchByClassName,findByIdClass};

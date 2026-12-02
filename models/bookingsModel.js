@@ -1,30 +1,32 @@
-const db=require('../config/db');
+const db = require('../config/db');
 
- async function createBooking(userId,ClassId){
+async function getAllBookings() {
+    const query = 'SELECT * FROM class_bookings';
+    const [rows] = await db.execute(query);
+    return rows;
+}
 
-    const query = 'INSERT INTO bookings (user_id, class_id) VALUES (?, ?)';
-        const [result] = await db.execute(query, [userId, classId]);
-        return result ;
+async function getBookingById(bookingId) {
+    const query = 'SELECT * FROM class_bookings WHERE booking_id = ?';
+    const [rows] = await db.execute(query, [bookingId]);
+    return rows[0];
+}
 
- }
+async function createBooking(memberId, classId, bookingDate) {
+    const query = `
+        INSERT INTO class_bookings (member_id, class_id, booking_date)
+        VALUES (?, ?, ?)
+    `;
+    const [result] = await db.execute(query, [
+        memberId ?? null,
+        classId ?? null,
+        bookingDate ?? null
+    ]);
+    return result.insertId;
+}
 
- async function searchBookingsByUserId(userId){
-
-      const query = `
-            SELECT bookingsbooking_id, classes.class_name, classes.trainer_id, classes.schedule_time, bookings.booking_date 
-            FROM bookings 
-            JOIN classes ON bookings.class_id = classes.id 
-            WHERE bookings.user_id = ?
-        `;
-        const [rows] = await db.execute(query, [userId]);
-        return rows;
-
- }
-
- async function deleteBooking(bookingId,courseId){
-
-    const query = 'DELETE FROM bookings WHERE id = ? AND user_id = ?';
-        const [result] = await db.execute(query, [bookingId, userId]);
-        return result;
-        
- }
+module.exports = {
+    getAllBookings,
+    getBookingById,
+    createBooking
+};

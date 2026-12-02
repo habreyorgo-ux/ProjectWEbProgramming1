@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Classes · IronCore Gym</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header id="navbar"></header>
+
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow">Schedule</span>
+        <h1>Classes</h1>
+        <p>Find a class that fits your goals and book your spot.</p>
+      </div>
+      <div style="display:flex;gap:0.75rem;flex-wrap:wrap">
+        <div class="search-box">
+          <input type="search" id="search" placeholder="Search class or coach..." />
+        </div>
+        <button class="btn btn-primary hidden" id="newClassBtn">+ New class</button>
+      </div>
+    </div>
+
+    <div class="grid" id="classesGrid"></div>
+  </main>
+
+  <!-- Book a class -->
+  <dialog id="bookDialog">
+    <form id="bookForm">
+      <div class="modal-head">
+        <h3 id="bookTitle">Book class</h3>
+        <button type="button" class="close-btn" data-close>&times;</button>
+      </div>
+      <div class="modal-body form">
+        <div class="info-list" id="bookInfo"></div>
+        <div class="field">
+          <label for="bookDate">Date</label>
+          <input type="date" id="bookDate" required />
+          <span class="hint" id="spotsHint"></span>
+        </div>
+        <p id="bookMessage" class="message"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary" id="bookSubmit">Confirm booking</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Create a class (admin / trainer) -->
+  <dialog id="classDialog">
+    <form id="classForm">
+      <div class="modal-head">
+        <h3>New class</h3>
+        <button type="button" class="close-btn" data-close>&times;</button>
+      </div>
+      <div class="modal-body form">
+        <div class="field">
+          <label for="className">Class name</label>
+          <input type="text" id="className" placeholder="e.g. Morning HIIT" required />
+        </div>
+        <div class="field">
+          <label for="classTrainer">Trainer</label>
+          <select id="classTrainer" required></select>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="classStart">Start time</label>
+            <input type="time" id="classStart" required />
+          </div>
+          <div class="field">
+            <label for="classEnd">End time</label>
+            <input type="time" id="classEnd" required />
+          </div>
+        </div>
+        <div class="field">
+          <label for="classCapacity">Max capacity</label>
+          <input type="number" id="classCapacity" min="1" max="200" value="20" required />
+        </div>
+        <p id="classMessage" class="message"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary" id="classSubmit">Create class</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="js/api.js"></script>
+  <script src="js/layout.js"></script>
+  <script>
+    let user = null;
+    let classes = [];
+    let trainers = [];
+    let bookings = [];
+    let selectedClass = null;
+
+    const grid = document.getElementById('classesGrid');
+    const bookDialog = document.getElementById('bookDialog');
+    const classDialog = document.getElementById('classDialog');
+    setupDialog(bookDialog);
+    setupDialog(classDialog);
+
+    async function loadPage() {
+      user = await initPage('classes', false);
+      grid.innerHTML = skeletons(6);
+
+      if (isStaff(user)) {
+        document.getElementById('newClassBtn').classList.remove('hidden');
+      }
+
+      try {
+        trainers = await apiGetTrainers();
+      } catch (err) {
+        trainers = [];
+      }
+
+      if (user) {
+        try {
+          bookings = await apiGetBookings(user.id);
+        } catch (err) {
+          bookings = [];
+        }
+      }
+
+      try {
+        classes = sortByStartTime(await apiGetClasses());
+        renderClasses();
+      } catch (err) {
+        grid.innerHTML = emptyState('⚠️', 'Could not load classes', err.message);
+      }
+    }
+
+    function sortByStartTime(list) {
+      return list.sort(function (a, b) {
+        return String(a.start_time).localeCompare(String(b.start_time));
+      });
+    }
+
+    function renderClasses() {
+      const search = document.getElementById('search').value.trim().toLowerCase();
+
+      const filtered = classes.filter(function (cls) {
+        const coach = trainerNameById(trainers, cls.trainer_id).toLowerCase();
+        return String(cls.class_name).toLowerCase().includes(search) || coach.includes(search);
+      });
+
+      if (filtered.length === 0) {
+        grid.innerHTML = emptyState('🔍', search ? 'No class matches "' + search + '"' : 'No classes yet', '');
+        return;
+      }
+
+      let html = '';
+      for (const cls of filtered) {
+        const capacity = cls.max_capacity ? cls.max_capacity + ' spots' : 'Open capacity';
+        const myCount = countMyBookings(cls.class_id);
+
+        html +=
+          '<div class="card class-card">' +
+            '<div class="top">' +
+              '<h3>' + escapeHtml(cls.class_name) + '</h3>' +
+              (getClassDay(cls) ? '<span class="badge">' + escapeHtml(getClassDay(cls)) + '</span>' : '') +
+            '</div>' +
+            '<div class="time-block">' + escapeHtml(getClassTimeText(cls)) + '</div>' +
+            '<div class="class-meta">' +
+              '<span>Coach <strong>' + escapeHtml(trainerNameById(trainers, cls.trainer_id)) + '</strong></span>' +
+              '<span>Capacity <strong>' + escapeHtml(capacity) + '</strong></span>' +
+              (myCount > 0 ? '<span><span class="badge badge-success">Booked ×' + myCount + '</span></span>' : '') +
+            '</div>' +
+            '<div class="actions">' +
+              '<button class="btn btn-primary btn-sm" onclick="openBooking(' + Number(cls.class_id) + ')">Book</button>' +
+            '</div>' +
+          '</div>';
+      }
+      grid.innerHTML = html;
+    }
+
+    // upcoming bookings of the logged in member for one class
+    function countMyBookings(classId) {
+      if (!user) return 0;
+      const today = todayKey();
+      let count = 0;
+      for (const b of bookings) {
+        if (String(b.member_id) === String(user.id) &&
+            String(b.class_id) === String(classId) &&
+            toDateKey(b.booking_date) >= today) {
+          count++;
+        }
+      }
+      return count;
+    }
+
+    function countBookingsOnDate(classId, dateKey) {
+      let count = 0;
+      for (const b of bookings) {
+        if (String(b.class_id) === String(classId) && toDateKey(b.booking_date) === dateKey) {
+          count++;
+        }
+      }
+      return count;
+    }
+
+    function alreadyBooked(classId, dateKey) {
+      for (const b of bookings) {
+        if (String(b.member_id) === String(user.id) &&
+            String(b.class_id) === String(classId) &&
+            toDateKey(b.booking_date) === dateKey) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function openBooking(classId) {
+      if (!user) {
+        window.location.href = 'login.html?next=classes.html';
+        return;
+      }
+
+      selectedClass = classes.find(function (c) {
+        return String(c.class_id) === String(classId);
+      });
+      if (!selectedClass) return;
+
+      document.getElementById('bookTitle').textContent = 'Book ' + selectedClass.class_name;
+      document.getElementById('bookInfo').innerHTML =
+        '<div><span>Time</span><span>' + escapeHtml(getClassTimeText(selectedClass)) + '</span></div>' +
+        '<div><span>Coach</span><span>' + escapeHtml(trainerNameById(trainers, selectedClass.trainer_id)) + '</span></div>' +
+        '<div><span>Capacity</span><span>' + escapeHtml(selectedClass.max_capacity || 'Open') + '</span></div>';
+
+      const dateInput = document.getElementById('bookDate');
+      dateInput.min = todayKey();
+      // if the class has a full date (DATETIME column), suggest that date
+      if (hasDatePart(selectedClass.start_time) && toDateKey(selectedClass.start_time) >= todayKey()) {
+        dateInput.value = toDateKey(selectedClass.start_time);
+      } else {
+        dateInput.value = todayKey();
+      }
+
+      setMessage(document.getElementById('bookMessage'), '', 'info');
+      updateSpotsHint();
+      bookDialog.showModal();
+    }
+
+    function updateSpotsHint() {
+      const hint = document.getElementById('spotsHint');
+      const submit = document.getElementById('bookSubmit');
+      const dateKey = document.getElementById('bookDate').value;
+      submit.disabled = false;
+
+      if (!dateKey || !selectedClass) {
+        hint.textContent = '';
+        return;
+      }
+
+      if (alreadyBooked(selectedClass.class_id, dateKey)) {
+        hint.textContent = 'You already booked this class on that date.';
+        hint.className = 'hint bad';
+        submit.disabled = true;
+        return;
+      }
+
+      const taken = countBookingsOnDate(selectedClass.class_id, dateKey);
+      const max = Number(selectedClass.max_capacity);
+      if (max) {
+        const left = max - taken;
+        if (left <= 0) {
+          hint.textContent = 'This class is full on that date.';
+          hint.className = 'hint bad';
+          submit.disabled = true;
+        } else {
+          hint.textContent = left + ' of ' + max + ' spots left';
+          hint.className = 'hint ok';
+        }
+      } else {
+        hint.textContent = taken + ' booked so far';
+        hint.className = 'hint';
+      }
+    }
+
+    document.getElementById('bookDate').addEventListener('change', updateSpotsHint);
+
+    document.getElementById('bookForm').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      const msg = document.getElementById('bookMessage');
+      const submit = document.getElementById('bookSubmit');
+      const dateKey = document.getElementById('bookDate').value;
+
+      if (!dateKey) {
+        setMessage(msg, 'Please choose a date.', 'error');
+        return;
+      }
+      if (dateKey < todayKey()) {
+        setMessage(msg, 'You cannot book a date in the past.', 'error');
+        return;
+      }
+
+      submit.disabled = true;
+      setMessage(msg, 'Booking...', 'info');
+
+      try {
+        const data = await apiCreateBooking(user.id, selectedClass.class_id, dateKey);
+        bookings.push({
+          booking_id: data.bookingId,
+          member_id: user.id,
+          class_id: selectedClass.class_id,
+          booking_date: dateKey
+        });
+        bookDialog.close();
+        showToast('Booked ' + selectedClass.class_name + ' on ' + formatDate(dateKey), 'success');
+        renderClasses();
+      } catch (err) {
+        setMessage(msg, err.message, 'error');
+        submit.disabled = false;
+      }
+    });
+
+    // ---------- New class (staff only) ----------
+
+    document.getElementById('newClassBtn').addEventListener('click', function () {
+      const select = document.getElementById('classTrainer');
+      let options = '<option value="">Choose a trainer</option>';
+      for (const t of trainers) {
+        // a trainer creating a class gets themself selected
+        const selected = isTrainer(user) && t.username === user.username ? ' selected' : '';
+        options += '<option value="' + escapeHtml(t.trainer_id) + '"' + selected + '>' +
+          escapeHtml(fullName(t)) + ' — ' + escapeHtml(t.specialization || '') + '</option>';
+      }
+      select.innerHTML = options;
+      document.getElementById('classForm').reset();
+      document.getElementById('classCapacity').value = 20;
+      setMessage(document.getElementById('classMessage'), trainers.length ? '' : 'Add a trainer first.', 'error');
+      classDialog.showModal();
+    });
+
+    document.getElementById('classForm').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      const msg = document.getElementById('classMessage');
+      const submit = document.getElementById('classSubmit');
+
+      const name = document.getElementById('className').value.trim();
+      const trainerId = document.getElementById('classTrainer').value;
+      const start = document.getElementById('classStart').value;
+      const end = document.getElementById('classEnd').value;
+      const capacity = document.getElementById('classCapacity').value;
+
+      if (!name || !trainerId || !start || !end || !capacity) {
+        setMessage(msg, 'All fields are required.', 'error');
+        return;
+      }
+      if (end <= start) {
+        setMessage(msg, 'End time must be after start time.', 'error');
+        return;
+      }
+
+      submit.disabled = true;
+      setMessage(msg, 'Saving...', 'info');
+
+      try {
+        await apiCreateClass(name, Number(trainerId), start + ':00', end + ':00', Number(capacity));
+        classDialog.close();
+        showToast('Class "' + name + '" created', 'success');
+        classes = sortByStartTime(await apiGetClasses());
+        renderClasses();
+      } catch (err) {
+        setMessage(msg, err.message, 'error');
+      }
+      submit.disabled = false;
+    });
+
+    document.getElementById('search').addEventListener('input', renderClasses);
+
+    loadPage();
+  </script>
+</body>
+</html>

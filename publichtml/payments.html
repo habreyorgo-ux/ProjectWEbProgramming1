@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Payments · IronCore Gym</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header id="navbar"></header>
+
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow">Billing</span>
+        <h1>Payments</h1>
+        <p id="pageSub">Your payment history and new payments.</p>
+      </div>
+    </div>
+
+    <div class="grid-sidebar">
+      <div>
+        <div class="stats" style="margin-bottom:1.25rem">
+          <div class="stat">
+            <div class="stat-label">Total paid</div>
+            <div class="stat-value" id="statTotal">–</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Payments</div>
+            <div class="stat-value" id="statCount">–</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Last payment</div>
+            <div class="stat-value" id="statLast" style="font-size:1.5rem">–</div>
+          </div>
+        </div>
+
+        <div class="section-title">
+          <h2>History</h2>
+          <div class="field hidden" id="memberFilterBox" style="flex-direction:row;align-items:center;gap:0.5rem">
+            <label for="memberFilter" style="white-space:nowrap">Member ID</label>
+            <input type="number" id="memberFilter" min="1" style="width:110px" />
+            <button class="btn btn-ghost btn-sm" id="memberFilterBtn">Show</button>
+          </div>
+        </div>
+        <div id="historyBox"></div>
+      </div>
+
+      <aside class="card">
+        <h3 style="margin-bottom:1rem">Make a payment</h3>
+        <form id="paymentForm" class="form">
+          <div class="field hidden" id="memberIdField">
+            <label for="memberId">Member ID</label>
+            <input type="number" id="memberId" min="1" />
+          </div>
+          <div class="field">
+            <label for="amount">Amount ($)</label>
+            <input type="number" id="amount" min="1" step="0.01" placeholder="50.00" required />
+          </div>
+          <div class="field">
+            <label for="paymentType">Payment method</label>
+            <select id="paymentType" required>
+              <option value="CASH">Cash</option>
+              <option value="CARD">Card</option>
+              <option value="ONLINE">Online</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="notes">Notes (optional)</label>
+            <textarea id="notes" placeholder="e.g. Monthly membership"></textarea>
+          </div>
+          <p class="hint">An active membership is required to record a payment.</p>
+          <button type="submit" class="btn btn-primary btn-block" id="payBtn">Pay now</button>
+          <p id="payMessage" class="message"></p>
+        </form>
+      </aside>
+    </div>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/layout.js"></script>
+  <script>
+    let user = null;
+    const historyBox = document.getElementById('historyBox');
+
+    async function loadPage() {
+      user = await initPage('payments', true);
+      if (!user) return;
+
+      // admins can look at / record payments for any member
+      if (isAdmin(user)) {
+        document.getElementById('pageSub').textContent = 'Look up and record payments for members.';
+        document.getElementById('memberFilterBox').classList.remove('hidden');
+        document.getElementById('memberIdField').classList.remove('hidden');
+        document.getElementById('memberFilter').value = user.id;
+        document.getElementById('memberId').value = user.id;
+      }
+
+      await loadHistory(user.id);
+    }
+
+    async function loadHistory(memberId) {
+      historyBox.innerHTML = '<div class="skeleton" style="min-height:120px"></div>';
+
+      try {
+        const payments = await apiGetPayments(memberId);
+        renderHistory(payments);
+      } catch (err) {
+        resetStats();
+        historyBox.innerHTML =
+          '<div class="alert alert-warning">Payment history is unavailable right now (' + escapeHtml(err.message) + ').</div>' +
+          emptyState('💳', 'No payments to show', '');
+      }
+    }
+
+    function resetStats() {
+      document.getElementById('statTotal').textContent = '–';
+      document.getElementById('statCount').textContent = '–';
+      document.getElementById('statLast').textContent = '–';
+    }
+
+    function renderHistory(payments) {
+      let total = 0;
+      for (const p of payments) {
+        total += Number(p.amount) || 0;
+      }
+      document.getElementById('statTotal').textContent = formatMoney(total);
+      document.getElementById('statCount').textContent = payments.length;
+      document.getElementById('statLast').textContent = payments.length ? formatDate(payments[0].payment_date) : '–';
+
+      if (payments.length === 0) {
+        historyBox.innerHTML = emptyState('💳', 'No payments yet', '');
+        return;
+      }
+
+      let rows = '';
+      for (const p of payments) {
+        rows +=
+          '<tr>' +
+            '<td>#' + escapeHtml(p.payment_id) + '</td>' +
+            '<td>' + escapeHtml(formatDate(p.payment_date)) + '</td>' +
+            '<td><strong>' + escapeHtml(formatMoney(p.amount)) + '</strong></td>' +
+            '<td><span class="badge">' + escapeHtml(p.payment_type || '—') + '</span></td>' +
+            '<td class="muted">' + escapeHtml(p.notes || '') + '</td>' +
+          '</tr>';
+      }
+      historyBox.innerHTML =
+        '<div class="table-wrap"><table>' +
+          '<thead><tr><th>Payment</th><th>Date</th><th>Amount</th><th>Method</th><th>Notes</th></tr></thead>' +
+          '<tbody>' + rows + '</tbody>' +
+        '</table></div>';
+    }
+
+    document.getElementById('memberFilterBtn').addEventListener('click', function () {
+      const id = document.getElementById('memberFilter').value;
+      if (id) loadHistory(id);
+    });
+
+    document.getElementById('paymentForm').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      const msg = document.getElementById('payMessage');
+      const payBtn = document.getElementById('payBtn');
+
+      const memberId = isAdmin(user) ? document.getElementById('memberId').value : user.id;
+      const amount = Number(document.getElementById('amount').value);
+      const paymentType = document.getElementById('paymentType').value;
+      const notes = document.getElementById('notes').value.trim();
+
+      if (!memberId) {
+        setMessage(msg, 'Member ID is required.', 'error');
+        return;
+      }
+      if (!amount || amount <= 0) {
+        setMessage(msg, 'Enter an amount greater than 0.', 'error');
+        return;
+      }
+
+      payBtn.disabled = true;
+      setMessage(msg, 'Processing...', 'info');
+
+      try {
+        await apiCreatePayment(Number(memberId), amount, paymentType, notes);
+        setMessage(msg, 'Payment recorded!', 'success');
+        showToast('Payment of ' + formatMoney(amount) + ' recorded', 'success');
+        document.getElementById('amount').value = '';
+        document.getElementById('notes').value = '';
+        await loadHistory(memberId);
+      } catch (err) {
+        setMessage(msg, err.message, 'error');
+      }
+      payBtn.disabled = false;
+    });
+
+    loadPage();
+  </script>
+</body>
+</html>

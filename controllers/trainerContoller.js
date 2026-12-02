@@ -5,7 +5,7 @@ class trainerController{
 static async getAll(req,res){
     try{
 
-        const trainers=await trainerModel.getAllTrainers;
+        const trainers=await trainerModel.getAllTrainers();
         return res.status(200).json(trainers);
     }catch(error){
        return res.status(400).json({error:'error loading all trainers'});
@@ -17,7 +17,7 @@ static async getAll(req,res){
 static async getTrainerById(req,res){
     try {
             const { id } = req.params;
-            const trainer = await TrainerModel.findById(id);
+            const trainer = await trainerModel.getTrainerById(id);
 
             if (!trainer) {
                 return res.status(404).json({ error: 'Trainer not found.' });
@@ -63,7 +63,7 @@ static async addTrainer(req, res) {
             });
         }
 
-        const trainerId = await TrainerModel.addTrainer(
+        const trainerId = await trainerModel.addTrainer(
             user_id,
             specialization,
             bio,
@@ -88,7 +88,7 @@ static async addTrainer(req, res) {
 static async removeTrainer(req, res) {
     try {
         const { id } = req.params;
-        const affectedRows = await TrainerModel.removeTrainer(id);
+        const affectedRows = await trainerModel.removeTrainer(id);
 
         if (affectedRows === 0) {
             return res.status(404).json({ error: 'Trainer not found.' });

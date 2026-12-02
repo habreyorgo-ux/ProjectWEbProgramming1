@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Log in · IronCore Gym</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="auth-page">
+  <aside class="auth-side">
+    <a href="index.html" class="brand"><span class="brand-mark">⚡</span>IRON<span>CORE</span></a>
+    <div>
+      <span class="eyebrow">Gym Management System</span>
+      <h2>Show up.<br />Train hard.<br /><span class="accent">Track it all.</span></h2>
+      <p class="muted" style="max-width:380px;margin-top:1rem">
+        Book classes, meet your trainers and keep an eye on your progress — all in one place.
+      </p>
+    </div>
+    <p class="muted" style="font-size:0.85rem;margin:0">© IronCore Gym</p>
+    <div class="big-word">GO</div>
+  </aside>
+
+  <main class="auth-main">
+    <div class="auth-card">
+      <h1>Welcome back</h1>
+      <p class="subtitle">Log in to your account</p>
+
+      <div id="notice"></div>
+
+      <form id="loginForm" class="form">
+        <div class="field">
+          <label for="username">Username</label>
+          <input type="text" id="username" name="username" autocomplete="username" required />
+        </div>
+
+        <div class="field">
+          <label for="password">Password</label>
+          <div class="password-wrap">
+            <input type="password" id="password" name="password" autocomplete="current-password" required />
+            <button type="button" class="show-btn" id="showPassword">SHOW</button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" id="loginBtn">Log in</button>
+        <p id="message" class="message"></p>
+      </form>
+
+      <p class="auth-switch">New here? <a href="register.html">Create an account</a></p>
+    </div>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/layout.js"></script>
+  <script>
+    const form = document.getElementById('loginForm');
+    const messageEl = document.getElementById('message');
+    const loginBtn = document.getElementById('loginBtn');
+    const params = new URLSearchParams(window.location.search);
+
+    // page to go to after logging in (only pages from this site)
+    function getNextPage() {
+      const next = params.get('next');
+      if (next && /^[\w-]+\.html/.test(next)) {
+        return next;
+      }
+      return 'dashboard.html';
+    }
+
+    async function checkAlreadyLoggedIn() {
+      try {
+        await apiGetMe();
+        window.location.href = getNextPage();
+      } catch (err) {
+        // not logged in: stay on this page
+      }
+    }
+
+    // coming from register.html
+    if (params.get('registered')) {
+      document.getElementById('notice').innerHTML =
+        '<div class="alert alert-success">Account created! You can log in now.</div>';
+    }
+    if (params.get('username')) {
+      document.getElementById('username').value = params.get('username');
+      document.getElementById('password').focus();
+    }
+
+    document.getElementById('showPassword').addEventListener('click', function () {
+      const input = document.getElementById('password');
+      if (input.type === 'password') {
+        input.type = 'text';
+        this.textContent = 'HIDE';
+      } else {
+        input.type = 'password';
+        this.textContent = 'SHOW';
+      }
+    });
+
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+
+      const username = document.getElementById('username').value.trim();
+      const password = document.getElementById('password').value;
+
+      loginBtn.disabled = true;
+      setMessage(messageEl, 'Logging in...', 'info');
+
+      try {
+        const data = await apiLogin(username, password);
+        setMessage(messageEl, data.message || 'Logged in successfully!', 'success');
+        window.location.href = getNextPage();
+      } catch (err) {
+        setMessage(messageEl, err.message, 'error');
+        loginBtn.disabled = false;
+      }
+    });
+
+    checkAlreadyLoggedIn();
+  </script>
+</body>
+</html>

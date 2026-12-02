@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bookings · IronCore Gym</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header id="navbar"></header>
+
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow">Sessions</span>
+        <h1 id="pageTitle">My bookings</h1>
+        <p id="pageSub">All the classes you have reserved.</p>
+      </div>
+      <a href="classes.html" class="btn btn-primary">+ New booking</a>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1rem">
+      <div class="tabs">
+        <button class="tab active" data-tab="upcoming">Upcoming <span id="countUpcoming"></span></button>
+        <button class="tab" data-tab="past">Past <span id="countPast"></span></button>
+        <button class="tab" data-tab="all">All <span id="countAll"></span></button>
+      </div>
+      <div class="search-box">
+        <input type="search" id="search" placeholder="Search class..." />
+      </div>
+    </div>
+
+    <div id="tableBox"></div>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/layout.js"></script>
+  <script>
+    let user = null;
+    let bookings = [];
+    let classes = [];
+    let trainers = [];
+    let currentTab = 'upcoming';
+
+    const tableBox = document.getElementById('tableBox');
+
+    async function loadPage() {
+      user = await initPage('bookings', true);
+      if (!user) return;
+
+      if (isAdmin(user)) {
+        document.getElementById('pageTitle').textContent = 'All bookings';
+        document.getElementById('pageSub').textContent = 'Every class booking made by members.';
+      }
+
+      tableBox.innerHTML = '<div class="skeleton"></div>';
+
+      try {
+        classes = await apiGetClasses();
+      } catch (err) {
+        classes = [];
+      }
+      try {
+        trainers = await apiGetTrainers();
+      } catch (err) {
+        trainers = [];
+      }
+
+      try {
+        const all = await apiGetBookings(user.id);
+        // the server sends every booking, keep only this member's (admins keep all)
+        if (isAdmin(user)) {
+          bookings = all;
+        } else {
+          bookings = all.filter(function (b) {
+            return String(b.member_id) === String(user.id);
+          });
+        }
+        render();
+      } catch (err) {
+        tableBox.innerHTML = '<div class="alert alert-error">Could not load bookings: ' + escapeHtml(err.message) + '</div>';
+      }
+    }
+
+    function findClass(classId) {
+      return classes.find(function (c) {
+        return String(c.class_id) === String(classId);
+      });
+    }
+
+    function render() {
+      const today = todayKey();
+      const search = document.getElementById('search').value.trim().toLowerCase();
+
+      const upcoming = bookings.filter(function (b) { return toDateKey(b.booking_date) >= today; });
+      const past = bookings.filter(function (b) { return toDateKey(b.booking_date) < today; });
+
+      document.getElementById('countUpcoming').textContent = '(' + upcoming.length + ')';
+      document.getElementById('countPast').textContent = '(' + past.length + ')';
+      document.getElementById('countAll').textContent = '(' + bookings.length + ')';
+
+      let list = bookings;
+      if (currentTab === 'upcoming') list = upcoming;
+      if (currentTab === 'past') list = past;
+
+      list = list.filter(function (b) {
+        const cls = findClass(b.class_id);
+        const name = cls ? cls.class_name : '';
+        return name.toLowerCase().includes(search);
+      });
+
+      // upcoming: soonest first, others: newest first
+      list.sort(function (a, b) {
+        const diff = toDateKey(a.booking_date).localeCompare(toDateKey(b.booking_date));
+        return currentTab === 'upcoming' ? diff : -diff;
+      });
+
+      if (list.length === 0) {
+        tableBox.innerHTML = emptyState('📅', 'No bookings here', currentTab === 'upcoming' ? 'Book a class to see it here.' : '');
+        return;
+      }
+
+      let rows = '';
+      for (const b of list) {
+        const cls = findClass(b.class_id);
+        const dateKey = toDateKey(b.booking_date);
+        let status = '<span class="badge badge-success">Upcoming</span>';
+        if (dateKey < today) status = '<span class="badge">Completed</span>';
+        if (dateKey === today) status = '<span class="badge badge-accent">Today</span>';
+
+        rows +=
+          '<tr>' +
+            '<td>#' + escapeHtml(b.booking_id) + '</td>' +
+            '<td><strong>' + escapeHtml(cls ? cls.class_name : 'Class #' + b.class_id) + '</strong></td>' +
+            '<td>' + escapeHtml(formatDate(b.booking_date)) + '</td>' +
+            '<td>' + escapeHtml(cls ? getClassTimeText(cls) : '—') + '</td>' +
+            '<td>' + escapeHtml(cls ? trainerNameById(trainers, cls.trainer_id) : '—') + '</td>' +
+            (isAdmin(user) ? '<td>#' + escapeHtml(b.member_id) + '</td>' : '') +
+            '<td>' + status + '</td>' +
+          '</tr>';
+      }
+
+      tableBox.innerHTML =
+        '<div class="table-wrap"><table>' +
+          '<thead><tr>' +
+            '<th>Booking</th><th>Class</th><th>Date</th><th>Time</th><th>Coach</th>' +
+            (isAdmin(user) ? '<th>Member</th>' : '') +
+            '<th>Status</th>' +
+          '</tr></thead>' +
+          '<tbody>' + rows + '</tbody>' +
+        '</table></div>';
+    }
+
+    const tabs = document.querySelectorAll('.tab');
+    for (const tab of tabs) {
+      tab.addEventListener('click', function () {
+        for (const t of tabs) t.classList.remove('active');
+        tab.classList.add('active');
+        currentTab = tab.dataset.tab;
+        render();
+      });
+    }
+
+    document.getElementById('search').addEventListener('input', render);
+
+    loadPage();
+  </script>
+</body>
+</html>

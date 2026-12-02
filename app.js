@@ -5,7 +5,10 @@ const trainerRoutes=require('./routes/trainerRoutes');
 const bookingRoutes=require('./routes/bookingRoute');
 const classRoutes=require('./routes/classRoute');
 const paymentRoutes=require('./routes/paymentRoute');
+const path = require('path');
 const app = express();
+app.use(express.static(path.join(__dirname,'publichtml')));
+
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
